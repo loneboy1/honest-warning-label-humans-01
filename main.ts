@@ -21,8 +21,10 @@
 // carries its rubric sub-scores (fit /20, laugh /20, true /20,
 // label /15, tight /15), scored by hand against the brief; the program
 // adds the length bonus (+3 at 110 chars or fewer, +1 at 140 or fewer)
-// and picks the winner by deterministic argmax: highest score, then
-// shortest, then lexicographic.
+// and a computed turn-placement bonus (+2 when the line's pivot word
+// starts in the final 40% of the line, so the laugh is saved for the
+// end), and picks the winner by deterministic argmax: highest score,
+// then shortest, then lexicographic.
 //
 // Safety cap: every candidate is at most 140 characters, so the line
 // passes whether the limit is 140 or 160.
@@ -179,12 +181,31 @@ const CANDIDATES: Scored[] = [
 ];
 
 // ---------------------------------------------------------------- scoring
+// Turn placement: the judge's second criterion is that the laugh lands in
+// one read, with the turn arriving in the last few words. The hand scores
+// already weigh that, but measure it from the text as well: find the last
+// pivot word — the word that turns the line toward its punchline — and
+// reward the line when that pivot starts in the final 40% of the line.
+// A line whose pivot lands early has smeared its joke across the line
+// instead of saving it for the end. (The winner's pivot is "then" at
+// 65% of the line; lines that pivot mid-line, like the "I'm listening"
+// line pivoting on "while" at 46%, earn nothing here.)
+const TURN_MARKERS =
+  /\b(as it|then|but|instead|never|only|while|hoping|still|again|by)\b/gi;
+
+function turnBonus(text: string): number {
+  const matches = [...text.matchAll(TURN_MARKERS)];
+  if (matches.length === 0) return 0;
+  const last = matches[matches.length - 1];
+  return (last.index ?? 0) >= 0.6 * text.length ? 2 : 0;
+}
+
 function score(c: Scored): number {
   const r = c.rubric;
   const base = r.fit + r.laugh + r.true + r.label + r.tight;
   const len = c.text.length;
   const bonus = len <= 110 ? 3 : len <= 140 ? 1 : 0;
-  return base + bonus;
+  return base + bonus + turnBonus(c.text);
 }
 
 function valid(text: string): boolean {
